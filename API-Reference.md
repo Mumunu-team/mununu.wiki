@@ -21,6 +21,7 @@ All request and response bodies use `application/json`. CORS is open by default 
 - [POST /api/v1/context/synthesize](#post-apiv1contextsynthesize)
 - [POST /api/v1/context/graphs](#post-apiv1contextgraphs)
 - [POST /api/v1/context/verify](#post-apiv1contextverify)
+- [POST /api/v1/context/import](#post-apiv1contextimport)
 - [Common Types](#common-types)
 - [Error Responses](#error-responses)
 
@@ -171,6 +172,7 @@ Synthesize a controller for a given automaton and mu-calculus formula. The contr
 | `realizable` | `boolean` | Whether a winning controller exists. |
 | `controller` | `FileContent \| null` | Synthesized controller as CTXDSL. `null` when unrealizable. |
 | `diagnostics` | `SynthesisDiagnostics` | Diagnostic information. |
+| `counterstrategy` | `CounterstrategyResult \| null` | Environment counterstrategy graph for unrealizable cases. Automatically computed when synthesis fails. See [CounterstrategyResult](#counterstrategyresult) below. |
 
 **SynthesisDiagnostics**
 
@@ -181,8 +183,18 @@ Synthesize a controller for a given automaton and mu-calculus formula. The contr
 | `counterexample_trace` | `string[] \| null` | A trace witnessing a violation (if requested). |
 | `counterstrategy_traces` | `string[][]` | Environment counterstrategy traces. |
 | `deadlock_traces` | `string[][]` | Traces leading to deadlock states. |
+| `lasso_traces` | `LassoTrace[]` | Lasso-format infinite counterexample traces (prefix + cycle). Present for liveness violations. |
 | `minimization` | `MinimizationReport \| null` | Minimization statistics (if `minimize` was `true`). |
 | `proof_obligations` | `ProofObligation[]` | Per-state proof obligations. |
+
+**LassoTrace**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `prefix` | `string[]` | State names forming the finite prefix. |
+| `cycle` | `string[]` | State names forming the infinitely repeating cycle. |
+| `prefix_labels` | `string[]` | Transition labels between consecutive prefix states. `prefix_labels[i]` is the label from `prefix[i]` to `prefix[i+1]` (or `cycle[0]` for the last). |
+| `cycle_labels` | `string[]` | Transition labels between consecutive cycle states. The last element is the label from the last cycle state back to `cycle[0]`. |
 
 **MinimizationReport**
 
@@ -261,8 +273,18 @@ curl -X POST http://localhost:3000/api/v1/context/synthesize \
     "counterexample_trace": ["idle", "req1", "grant1", "req2"],
     "counterstrategy_traces": [],
     "deadlock_traces": [],
+    "lasso_traces": [],
     "minimization": null,
     "proof_obligations": []
+  },
+  "counterstrategy": {
+    "environment_winning_states": ["idle", "req1"],
+    "graph_elements": [
+      { "data": { "type": "node", "id": "cs_idle", "label": "idle", "vars": [], "actions": [] }, "classes": "env-winning start" },
+      { "data": { "type": "edge", "id": "cs_e0", "source": "cs_idle", "target": "cs_req1", "label": "request", "action_type": "uncontrollable" } }
+    ],
+    "inverted_formula": "nu X. (!goal && <ctrl=environment> X)",
+    "minimized": true
   }
 }
 ```
@@ -519,6 +541,45 @@ curl -X POST http://localhost:3000/api/v1/context/verify \
   ]
 }
 ```
+
+---
+
+## POST /api/v1/context/import
+
+Import an external format (XState, SystemVerilog, TLSF, AIGER, Promela) and translate it to CTXDSL.
+
+### Request Body
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `content` | string | Yes | Raw file content in the source format |
+| `format` | string | No | Format hint: `"auto"` (default), `"tlsf"`, `"aiger"`, `"promela"`, `"xstate"`, `"systemverilog"` |
+| `filename` | string | No | Original filename (used for extension-based detection if format is `"auto"`) |
+
+### Response Body
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `success` | boolean | Whether the import succeeded |
+| `ctxdsl` | string | Translated CTXDSL content |
+| `source_format` | string | Detected source format name |
+| `warnings` | string[] | Translation warnings (unsupported constructs, neutral controllability, etc.) |
+| `signal_count` | number | Number of signals/events in the source |
+| `state_count` | number | Number of states (for signal-state encoding) |
+| `property_count` | number | Number of properties translated |
+
+### Example
+
+```bash
+curl -X POST http://localhost:3000/api/v1/context/import \
+  -H "Content-Type: application/json" \
+  -d '{
+    "content": "{\"id\":\"light\",\"initial\":\"green\",\"states\":{\"green\":{\"on\":{\"TIMER\":\"yellow\"}},\"yellow\":{\"on\":{\"TIMER\":\"red\"}},\"red\":{\"on\":{\"TIMER\":\"green\"}}}}",
+    "format": "xstate"
+  }'
+```
+
+See [Adapter Formats](Adapter-Formats.md) for details on each supported format.
 
 ---
 
