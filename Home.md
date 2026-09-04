@@ -29,9 +29,11 @@ Whether you are designing a handshake protocol, an arbiter, a multi-clock-domain
 | [Adapter Formats](Adapter-Formats) | Import from XState, SystemVerilog, TLSF, AIGER, Promela; export controllers |
 | [RTL Verification Pipeline](RTL-Verification-Pipeline) | End-to-end SystemVerilog verification with `.mununu.json` sidecars and SMT discovery |
 | [Predicate-Cube CEGAR](Predicate-Cube-CEGAR) | Predicate-abstraction CEGAR for large RTL: 3-valued `{T, F, ⊥}` verdicts, automatic refinement, the Caliptra CWE-1245 walkthrough |
+| [Exact-Symbolic Engine](Exact-Symbolic-Engine) | Full-state ROBDD model checking: 2-valued definite verdicts (never `⊥`) for `AF` / `AG AF` / `AG EF` / GR(1) liveness, with stall-lasso counterexamples, where predicate abstraction returns `⊥` |
 | [Agentic Orchestration](Agentic-Orchestration) | Verify multi-agent workflows, MCP tool authorization, and handoff protocols |
 | [Agentic Adapters](Agentic-Adapters) | Native CrewAI + LangGraph JSON parsers — drop a `.crewai.json` / `.langgraph.json` directly into CLI / API / UI |
 | [Verify Project Flow](Verify-Project-Flow) | General N-source verification driven by `verify.toml` (CLI / API / UI wizard) |
+| [CI and Agent Integration](CI-and-Agent-Integration) | Drive mununu from GitHub Actions (verify verbs as exit-code gates) and from an RTL-writing agent over HTTP |
 | [Property Templates](Property-Templates) | Parameterized property patterns (no_deadlock, reachable, bounded, etc.) |
 | [CLI Reference](CLI-Reference) | Full command reference with adapter import/export examples |
 | [API Reference](API-Reference) | REST API documentation including the import endpoint |

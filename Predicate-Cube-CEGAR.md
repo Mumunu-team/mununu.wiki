@@ -45,15 +45,42 @@ one-call variant that runs sv2v + Yosys for you.
 The predicate-cube abstraction has two possible **engines** — the representation of the
 cube state space + transition relation, independent of the abstraction itself:
 
-- **Explicit (shipped)** — materialises `2^|P|` cube states in a `Clts` and builds the
+- **Explicit (default)** — materialises `2^|P|` cube states in a `Clts` and builds the
   may/must edges with SMT (`SmtEncode`). Fine at small `|P|`; the edge computation is
-  `O(2^2|P|)` SMT queries, which is the scaling wall.
-- **Symbolic / BDD (R-F5, planned)** — represents cube sets + the transition relation as
-  BDDs and runs the fixpoint by image/preimage (`∃x'. R(x,x') ∧ φ(x')`), never
-  enumerating cubes. The `evaluate_tri` verdict is the ground truth either way (the
-  symbolic path is validated cell-for-cell against it).
+  `O(2^2|P|)` SMT queries, which is the scaling wall. Supports the full CEGAR refinement
+  loop, `--predicate-source`, sidecar compound predicates, etc.
+- **Symbolic / BDD (R-F5, shipped — opt-in via `--engine symbolic`)** — represents cube
+  sets + the transition relation as BDDs (bit-blasted straight from the BTOR2 transition
+  function) and runs the fixpoint by image/preimage (`∃x'. R(x,x') ∧ φ(x')`), never
+  enumerating cube pairs or issuing per-cube-pair SMT. Orders of magnitude faster at large
+  `|P|` (≈10 ms at `|P|=12`, where the explicit SMT path issues ~16.7M queries / ~29 min).
+  The `evaluate_tri` verdict is the ground truth either way — the symbolic path is
+  validated cell-for-cell against it. Runs the **CEGAR refinement loop** (WP predicate
+  discovery on ⊥, rebuilding the BDD relation each iteration — still no per-cube-pair SMT;
+  `--max-iterations 0` = single-shot). **Current scope (R-F5.5a/b/c):** simple
+  `NAME:REG=VALUE` equalities + non-derived `--sidecar` `compound_predicates` (`cnt >= 2`,
+  relational), and the `[]`/`<>` fragment including modalities guarded by
+  `req_cur`/`forb_cur`/`req_next`/`forb_next` state predicates (R-F5.5c). Label,
+  controllability (`ctrl`), and step-bounded (`steps`) guards remain out-of-fragment over a
+  predicate cube (an honest error — see `cube_modality_soundness_warnings`).
+  Derived/combinational predicates and the Clts-only optimisations (failure-subgame
+  precision, approximant reuse, CTXDSL emit) remain `--engine explicit` only. Source of
+  truth:
+  [`adapter::btor2::symbolic_engine::symbolic_cegar_refine`](https://github.com/vscorza/mununu/blob/main/crates/mununu-core/src/adapter/btor2/symbolic_engine.rs).
+- **Exact symbolic MC (D1, shipped — `sv verify-auto --engine exact-symbolic` only)** — *not*
+  a predicate-cube engine: it drops the abstraction entirely and decides the μ-calculus
+  **exactly** over the full bit-blasted state by ROBDD μ/ν fixpoint from the reset init.
+  Because the state is exact (no may/must split), every verdict is **definite** — 2-valued
+  `Holds` / `Violated`, never ⊥. This decides `AF`-liveness (and any μ-calculus property)
+  where *both* cube engines return Unknown: over the exact finite state the least-fixpoint
+  iteration **is** the ranking, so no ranking/fairness infrastructure is needed. Bounded by
+  BDD size — a design too large to bit-blast makes the property `Skipped` (graceful, no OoM).
+  Exposed only on `sv verify-auto` (the surface that supplies a reset-gated model). Source of
+  truth:
+  [`adapter::btor2::symbolic_bitblast::exact_symbolic_verdict`](https://github.com/vscorza/mununu/blob/main/crates/mununu-core/src/adapter/btor2/symbolic_bitblast.rs)
+  — surface: CLI+API+UI.
 
-Both engines share the same 3-valued semantics and soundness (below). See
+The two cube engines share the same 3-valued semantics and soundness (below). See
 [the post-R-F5 architecture](https://github.com/vscorza/mununu/blob/main/docs/design/post-rf5-architecture.md)
 for the full picture (IR layering, may/must edges, over/under/⊥ approximation).
 
@@ -83,6 +110,7 @@ Key flags:
 | `--max-iterations` | CEGAR refinement cap (default 16) |
 | `--controllable-input` | mark an input as controller-chosen (synthesis / controllability-aware lift) |
 | `--emit-ctxdsl <PATH>` | dump the refined cube model as CTXDSL |
+| `--engine` | `explicit` (default, SMT edges + CEGAR) \| `symbolic` (R-F5 BDD relation + CEGAR loop, no per-cube-pair SMT — orders of magnitude faster at large `\|P\|`; handles equality + non-derived sidecar compound predicates) |
 
 `mununu sv cegar <design.sv> --formula … --predicate …` accepts the same property
 flags and runs sv2v + Yosys internally.

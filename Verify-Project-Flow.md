@@ -147,6 +147,33 @@ formula = "mu X. (Init || <> X)"
 over = "System"
 ```
 
+### Safety-cube pass (`[project] safety_cube`)
+
+> **Source of truth:** [`verify::config::ProjectSection::safety_cube`](https://github.com/vscorza/mununu/blob/main/crates/mununu-core/src/verify/config.rs), [`verify::orchestrator::run_safety_cube_pass`](https://github.com/vscorza/mununu/blob/main/crates/mununu-core/src/verify/orchestrator.rs) — surface: CLI+API+UI.
+
+Set `[project] safety_cube = true` to additionally run the KMTS 3-valued safety cube (`AG ¬bad`) on the project's sources, reporting per-source/per-assertion verdicts in `safety_cube_results`:
+
+- **`btor2` sources** — run [`recoverability::verify_safety_scalable`](https://github.com/vscorza/mununu/blob/main/crates/mununu-core/src/adapter/recoverability.rs) (enumeration + the **emergent-K** interpolation discovery of constant-bound / register-ordering invariants) on the source's `bad` obligation. These are **cube-only** (the orchestrator has no `btor2`→automaton dispatch): excluded from composition, one result (`property = None`).
+- **`sv-yosys` sources** — route through [`slang::verify_auto`](https://github.com/vscorza/mununu/blob/main/crates/mununu-core/src/adapter/slang/verify_auto.rs), whose **slang** front-end parses each `assert property` into a cube obligation *independently of sv2v* (the sv2v flatten silently drops SVA). One result **per SVA assertion** (its name in `property`). These sources still compose normally — the cube is an additional per-assertion check. **Requires slang** (a subprocess tool not on bare hosts; validate under the `mununu-sva` image).
+
+A best-effort pass — an unreadable file, an absent toolchain, or a design with no obligation is silently skipped.
+
+```toml
+[project]
+name = "csrng_safety"
+safety_cube = true
+
+[[sources]]
+id = "design"
+adapter = "btor2"          # cube-only: carries a `bad` property, not composed
+files = ["design.btor2"]
+
+[composition]
+semantics = "asynchronous"
+members = ["design"]       # resolves to [] in the report — btor2 sources don't compose
+name = "System"
+```
+
 ## Report shape
 
 > **Source of truth:** [`verify::report::VerifyReport`](https://github.com/vscorza/mununu/blob/main/crates/mununu-core/src/verify/report.rs) — surface: CLI+API+UI.
@@ -157,6 +184,14 @@ pub struct VerifyReport {
     pub sources: Vec<SourceSummary>,           // id, adapter, resolved automaton
     pub composition: CompositionInfo,          // semantics, name, resolved members
     pub property_verdicts: Vec<PropertyVerdict>,
+    pub safety_cube_results: Vec<SafetyCubeResult>, // opt-in `[project] safety_cube`; empty otherwise
+}
+
+pub struct SafetyCubeResult {
+    pub source_id: String,                     // the source the cube ran on
+    pub file: String,
+    pub property: Option<String>,              // SVA assertion name (sv-yosys); None for btor2
+    pub verdict: String,                       // "holds" | "violated" | "unknown" | "skipped"
 }
 
 pub struct PropertyVerdict {
@@ -226,6 +261,7 @@ Each example ships a `verify.toml`, source files, a `validate.sh` script, and a 
 | [`uart_codesign_protocol_spec/`](https://github.com/vscorza/mununu/tree/main/examples/verify/uart_codesign_protocol_spec/) | C firmware + hand-authored CTXDSL protocol-spec peripheral |
 | [`crewai_handoff/`](https://github.com/vscorza/mununu/tree/main/examples/verify/crewai_handoff/) | Sequential 2-agent CrewAI crew |
 | [`langgraph_workflow/`](https://github.com/vscorza/mununu/tree/main/examples/verify/langgraph_workflow/) | Conditional-branching LangGraph StateGraph |
+| [`v10_mem_fabric_client_mux/`](https://github.com/vscorza/mununu/tree/main/examples/verify/v10_mem_fabric_client_mux/) | Four generated variants of one RTL design decision, with a contrast pair and a mechanism control |
 
 Reproduce any of them:
 
@@ -238,3 +274,4 @@ bash examples/verify/<example>/validate.sh
 - [Agentic Adapters](Agentic-Adapters) — CrewAI + LangGraph adapter details
 - [Adapter Formats](Adapter-Formats) — every adapter, its detection rules, and emitted CTXDSL shape
 - [Property Templates](Property-Templates) — the template catalog used by the `template = "..."` form
+- [`docs/ctxdsl-modelling-guide.md`](https://github.com/vscorza/mununu/blob/main/docs/ctxdsl-modelling-guide.md) — what binds and what silently doesn't when you hand-author a CTXDSL source: the one-comparison guard fragment, pre-state `effects`, and where `var == value` atoms bind (**they do not across a multi-source composition**)
